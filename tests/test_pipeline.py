@@ -44,3 +44,23 @@ def test_blocker_prevents_shortlist_even_with_high_score(ledger, make_raw, good_
         listings=[make_raw("BLK")],
     )
     assert report.scored_out and not report.shortlisted
+
+
+def test_failed_scoring_is_retried_on_next_run(ledger, make_raw, good_fit):
+    """SPEC §13: a scoring error leaves the job DISCOVERED; the next run must score it."""
+    attempts = {"n": 0}
+
+    def flaky(job):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise TimeoutError("llm down")
+        return good_fit
+
+    listing = [make_raw("RETRY")]
+    first = discover_and_score(ledger=ledger, scorer=FakeScorer(factory=flaky), profile=PROFILE,
+                               threshold=7, listings=listing)
+    assert first.errors and not first.shortlisted
+    second = discover_and_score(ledger=ledger, scorer=FakeScorer(factory=flaky), profile=PROFILE,
+                                threshold=7, listings=listing)
+    assert second.duplicates == 0 and len(second.shortlisted) == 1
+    assert attempts["n"] == 2

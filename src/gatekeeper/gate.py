@@ -59,7 +59,6 @@ class GateService:
         if not self._ledger.mark_notified(job_id, expires):
             raise RuntimeError(f"job {job_id} is not SCORED")
         self._graph.invoke({"job_id": job_id}, config=thread_config(job_id))
-        self._ledger.record_event(job_id, "TG_SENT", {"expires_at": expires.isoformat()})
         return expires
 
     # ---- taps ----------------------------------------------------------------

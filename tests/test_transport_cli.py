@@ -99,3 +99,35 @@ def test_status_prints_counts_and_cap(tmp_path, monkeypatch, capsys):
 def test_main_rejects_unknown_subcommand(monkeypatch):
     with pytest.raises(SystemExit):
         cli.main(["nope"])
+
+
+def test_card_payload_carries_real_ledger_fields(ledger, make_raw, good_fit):
+    """Regression: the card once sent only job_id, so the operator saw no title or score."""
+    jid = ledger.insert_discovered(make_raw("CARD"))
+    ledger.record_score(jid, good_fit, shortlisted=True)
+    card = cli.card_payload(ledger, jid)
+    assert card["score"] == 9
+    assert card["title"] == "AI Architect (Contract)" and card["company"] == "Acme AI"
+    assert card["rationale"] == "Direct match on LangGraph + K8s. Rate above floor."
+    assert card["job_id"] == jid
+
+
+def test_notify_does_not_claim_a_telegram_send(ledger, clock, make_raw, good_fit):
+    """Regression: notify() once wrote TG_SENT even though nothing was delivered."""
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from gatekeeper.graph import build_graph
+    from gatekeeper.submitter import FakePackagePreparer, LedgerEasyApply
+
+    graph = build_graph(ledger=ledger, submitter=LedgerEasyApply(ledger, lambda j, m: None),
+                        packager=FakePackagePreparer("/tmp/x"),
+                        card_for=lambda j: {"job_id": j}, checkpointer=MemorySaver())
+    gate = GateService(ledger=ledger, graph=graph, clock=clock, owner_chat_id=OWNER_ID,
+                       ttl=timedelta(hours=48), stuck_after=timedelta(minutes=15))
+    jid = ledger.insert_discovered(make_raw("NOSEND"))
+    ledger.record_score(jid, good_fit, shortlisted=True)
+    gate.notify(jid)
+    assert not any(e["event_type"] == "TG_SENT" for e in ledger.events_for(jid))
+
+
+OWNER_ID = 42

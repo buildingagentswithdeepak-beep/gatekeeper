@@ -3,14 +3,16 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from gatekeeper.llm_scorer import (
     DESCRIPTION_CHAR_LIMIT,
     OpenAIScorer,
+    _FitWire,
     doctor_round_trip,
     render_job_prompt,
 )
-from gatekeeper.models import CandidateProfile, FitAssessment
+from gatekeeper.models import CandidateProfile
 
 PROFILE = CandidateProfile(resume_summary="AI architect", must_have_stack=["LangGraph"])
 
@@ -35,8 +37,8 @@ def test_score_returns_parsed_assessment_and_sends_schema(make_raw, good_fit):
     assert scorer.score(make_raw("L1"), PROFILE) == good_fit
     call = client.calls[0]
     assert call["model"] == "m1"
-    assert call["response_format"] is FitAssessment
-    assert call["temperature"] == 0.2
+    assert call["response_format"] is _FitWire  # unbounded wire schema (see llm_scorer)
+    assert "temperature" not in call  # deprecated for claude-sonnet-5-5 (live HTTP 400)
 
 
 def test_score_raises_on_refusal_instead_of_guessing(make_raw):
@@ -82,3 +84,34 @@ def test_doctor_fails_when_endpoint_ignores_response_format():
 def test_doctor_fails_on_endpoint_error():
     passed, detail = doctor_round_trip(FakeClient(error=RuntimeError("401")), "m")
     assert not passed and "401" in detail
+
+
+def test_local_bounds_reject_out_of_range_reply_from_endpoint(make_raw):
+    """Wire schema is unbounded; FitAssessment must still reject a score of 11 locally."""
+    bad = _FitWire(fit_score=11, rationale_lines=["a", "b"], extracted_rate=None,
+                   extracted_stack=[], hard_blockers=[], is_contract_confirmed=True)
+    with pytest.raises(ValidationError):
+        OpenAIScorer(FakeClient(parsed=bad), model="m").score(make_raw("B1"), PROFILE)
+
+
+def test_wire_schema_has_no_numeric_or_length_bounds():
+    """Structural check: constraint keywords must not appear as schema keys (not in docs)."""
+    banned = {"maximum", "minimum", "maxItems", "minItems"}
+
+    def keys(node):
+        if isinstance(node, dict):
+            yield from node
+            for v in node.values():
+                yield from keys(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from keys(v)
+
+    assert banned.isdisjoint(set(keys(_FitWire.model_json_schema())))
+
+
+def test_system_prompt_pins_fit_score_range_to_one_to_ten():
+    """Live run returned fit_score=95 (a percentage); the prompt must state the 1-10 scale."""
+    from gatekeeper.llm_scorer import SCORER_SYSTEM
+
+    assert "integer from 1 to 10" in SCORER_SYSTEM

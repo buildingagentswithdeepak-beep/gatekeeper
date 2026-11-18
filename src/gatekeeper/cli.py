@@ -31,6 +31,20 @@ def _no_live_driver(job_id: int, mark_final_clicked) -> None:
     raise LedgerEasyApply.StepAborted("easy apply driver not implemented; use package mode")
 
 
+def card_payload(ledger: Ledger, job_id: int) -> dict:
+    """SPEC §4.4 card fields, read from the ledger (the DB is the source of truth)."""
+    row = ledger.get_job(job_id)
+    return {
+        "score": row["fit_score"],
+        "title": row["title"],
+        "company": row["company"],
+        "location": row["location"],
+        "rate": row["rate_extracted"],
+        "rationale": (row["rationale"] or "").replace(chr(10), " "),
+        "job_id": job_id,
+    }
+
+
 def compose(settings: Settings) -> tuple[GateService, Ledger, sqlite3.Connection]:
     """Composition root. Returns the gate plus handles the caller must close."""
     data = Path(settings.data_dir)
@@ -44,7 +58,7 @@ def compose(settings: Settings) -> tuple[GateService, Ledger, sqlite3.Connection
         ledger=ledger,
         submitter=LedgerEasyApply(ledger, _no_live_driver),
         packager=FakePackagePreparer(str(data / "artifacts")),
-        card_for=lambda job_id: {"job_id": job_id},
+        card_for=lambda job_id: card_payload(ledger, job_id),
         checkpointer=saver,
     )
     gate = GateService(
@@ -163,6 +177,60 @@ def cmd_llm_doctor(settings: Settings) -> int:
     return 0 if passed else 1
 
 
+def deliver_cards(settings: Settings, token: str, ledger: Ledger, gate: GateService,
+                  job_ids: list[int]) -> None:
+    """Send each NOTIFIED card; record TG_SENT only after Telegram confirms (no false audit)."""
+    from gatekeeper.telegram_transport import TelegramTransport
+
+    if not job_ids:
+        return
+    transport = TelegramTransport(token, settings.owner_chat_id, gate)
+
+    async def send_all() -> None:
+        await transport.application.initialize()
+        try:
+            for job_id in job_ids:
+                try:
+                    msg_id = await transport.send_card(job_id, card_payload(ledger, job_id))
+                except Exception as exc:  # noqa: BLE001 - per-card isolation; job stays NOTIFIED
+                    print(f"ERROR telegram send job {job_id}: {exc!r}")
+                    continue
+                ledger.record_event(job_id, "TG_SENT", {"telegram_message_id": msg_id})
+        finally:
+            await transport.application.shutdown()
+
+    asyncio.run(send_all())
+
+
+def cmd_run(settings: Settings, listings: str, profile_path: str) -> int:
+    """One search→score→notify cycle over a listings file (dry run; no submission)."""
+    from gatekeeper.llm_scorer import OpenAIScorer
+    from gatekeeper.models import CandidateProfile
+    from gatekeeper.run_cycle import file_listing_source, run_cycle
+
+    token = os.environ.get("GATEKEEPER_TELEGRAM_TOKEN")
+    if not (settings.owner_chat_id and token and settings.llm_base_url and settings.llm_model):
+        print("set owner chat, Telegram token, LLM base URL and model", file=sys.stderr)
+        return 2
+    profile = CandidateProfile.model_validate_json(Path(profile_path).read_text(encoding="utf-8"))
+    scorer = OpenAIScorer.from_env(base_url=settings.llm_base_url, model=settings.llm_model)
+    gate, ledger, conn = compose(settings)
+    try:
+        report = run_cycle(
+            ledger=ledger, gate=gate, scorer=scorer, profile=profile,
+            threshold=settings.shortlist_threshold, source=file_listing_source(listings),
+        )
+        print(f"new={report.new_jobs} dup={report.duplicates} shortlisted={report.shortlisted} "
+              f"scored_out={report.scored_out} errors={len(report.errors)}")
+        for error in report.errors:
+            print(f"ERROR {error}")
+        deliver_cards(settings, token, ledger, gate, report.shortlisted)
+    finally:
+        conn.close()
+        ledger.close()
+    return 0
+
+
 def cmd_serve(settings: Settings) -> int:
     if not settings.owner_chat_id:
         print("set GATEKEEPER_OWNER_CHAT_ID", file=sys.stderr)
@@ -193,6 +261,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve")
     sub.add_parser("seed")
     sub.add_parser("llm-doctor")
+    run = sub.add_parser("run", help="one search->score->notify cycle from a listings file")
+    run.add_argument("--listings", required=True, help="JSON list of RawJob records")
+    run.add_argument("--profile", required=True, help="CandidateProfile JSON")
     args = parser.parse_args(argv)
     settings = Settings()
     handlers = {
@@ -201,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         "serve": cmd_serve,
         "seed": cmd_seed,
         "llm-doctor": cmd_llm_doctor,
+        "run": lambda s: cmd_run(s, args.listings, args.profile),
     }
     return handlers[args.cmd](settings)
 

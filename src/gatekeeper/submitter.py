@@ -7,6 +7,7 @@ the final click and must report success/failure through the ledger.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Protocol
 
 from gatekeeper.ledger import Ledger
@@ -57,4 +58,4 @@ class FakePackagePreparer:
 
     def prepare(self, job_id: int) -> str:
         self.prepared.append(job_id)
-        return f"{self._base_dir}/{job_id}/package"
+        return str(Path(self._base_dir) / str(job_id) / "package")

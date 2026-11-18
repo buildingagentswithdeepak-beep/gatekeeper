@@ -167,6 +167,14 @@ class Ledger:
         row = self._conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         return dict(row) if row else None
 
+    def pending_discovered_id(self, linkedin_job_id: str) -> int | None:
+        """Id of an unscored (DISCOVERED) job, so a failed scoring attempt is retried (SPEC §13)."""
+        row = self._conn.execute(
+            "SELECT id FROM jobs WHERE linkedin_job_id=? AND state='DISCOVERED'",
+            (linkedin_job_id,),
+        ).fetchone()
+        return int(row["id"]) if row else None
+
     def list_by_state(self, state: JobState) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             "SELECT * FROM jobs WHERE state=? ORDER BY id", (state.value,)

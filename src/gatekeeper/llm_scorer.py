@@ -16,7 +16,8 @@ from gatekeeper.models import CandidateProfile, FitAssessment, RawJob
 SCORER_SYSTEM = (
     "You score a job listing for fit against a candidate profile. "
     "Be strict: set hard_blockers for any disqualifier, and is_contract_confirmed only if the "
-    "body text confirms a contract role. Return exactly two rationale_lines."
+    "body text confirms a contract role. Return exactly two rationale_lines. "
+    "fit_score is an integer from 1 to 10 (not a percentage)."
 )
 DESCRIPTION_CHAR_LIMIT = 3000  # SPEC §15: listings front-load requirements
 
@@ -27,6 +28,21 @@ class _Probe(BaseModel):
     ok: bool
     echo: str
     count: int
+
+
+class _FitWire(BaseModel):
+    """Wire schema sent to the endpoint: same fields, no numeric/length bounds.
+
+    Claude's structured output rejects `minimum`/`maximum`/`minItems`/`maxItems` (HTTP 400).
+    The strict FitAssessment bounds are re-applied locally on the parsed reply.
+    """
+
+    fit_score: int
+    rationale_lines: list[str]
+    extracted_rate: str | None
+    extracted_stack: list[str]
+    hard_blockers: list[str]
+    is_contract_confirmed: bool
 
 
 def render_job_prompt(job: RawJob, profile: CandidateProfile) -> str:
@@ -63,13 +79,12 @@ class OpenAIScorer:
                 {"role": "system", "content": SCORER_SYSTEM},
                 {"role": "user", "content": render_job_prompt(job, profile)},
             ],
-            response_format=FitAssessment,
-            temperature=0.2,
+            response_format=_FitWire,
         )
         message = completion.choices[0].message
         if message.parsed is None:
             raise ValueError(f"model refused or returned unparseable output: {message.refusal!r}")
-        return message.parsed
+        return FitAssessment.model_validate(message.parsed.model_dump())
 
 
 def doctor_round_trip(client: Any, model: str) -> tuple[bool, str]:

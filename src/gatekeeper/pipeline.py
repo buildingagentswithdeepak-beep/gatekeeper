@@ -36,9 +36,12 @@ def discover_and_score(
     for raw in listings:
         job_id = ledger.insert_discovered(raw)
         if job_id is None:
-            report.duplicates += 1
-            continue
-        report.new_jobs += 1
+            job_id = ledger.pending_discovered_id(raw.linkedin_job_id)
+            if job_id is None:
+                report.duplicates += 1
+                continue
+        else:
+            report.new_jobs += 1
         try:
             assessment = scorer.score(raw, profile)
         except Exception as exc:  # noqa: BLE001 - isolate LLM failure; job stays DISCOVERED
