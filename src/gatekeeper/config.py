@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     data_dir: str = "data"
     owner_chat_id: int | None = None
 
+    # §4.3 LLM endpoint: OpenAI-compatible base_url + model. The key is env-only, never stored.
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+
     @property
     def ledger_path(self) -> str:
         return f"{self.data_dir}/gatekeeper.sqlite3"

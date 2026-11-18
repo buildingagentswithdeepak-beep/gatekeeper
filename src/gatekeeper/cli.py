@@ -140,6 +140,29 @@ def cmd_seed(settings: Settings) -> int:
     return 0
 
 
+def cmd_llm_doctor(settings: Settings) -> int:
+    """SPEC §4.3 gate: live structured-output round-trip. Key is read from env, never printed."""
+    from gatekeeper.llm_scorer import doctor_round_trip
+
+    if not (settings.llm_base_url and settings.llm_model):
+        print("FAIL  set GATEKEEPER_LLM_BASE_URL and GATEKEEPER_LLM_MODEL", file=sys.stderr)
+        return 2
+    if not os.environ.get("GATEKEEPER_LLM_API_KEY"):
+        print("FAIL  GATEKEEPER_LLM_API_KEY is not set in this terminal", file=sys.stderr)
+        return 2
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=os.environ["GATEKEEPER_LLM_API_KEY"],
+        base_url=settings.llm_base_url,
+        timeout=30,
+        max_retries=0,
+    )
+    passed, detail = doctor_round_trip(client, settings.llm_model)
+    print(("PASS  " if passed else "FAIL  ") + f"{settings.llm_model} @ {settings.llm_base_url}: {detail}")
+    return 0 if passed else 1
+
+
 def cmd_serve(settings: Settings) -> int:
     if not settings.owner_chat_id:
         print("set GATEKEEPER_OWNER_CHAT_ID", file=sys.stderr)
@@ -169,9 +192,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status")
     sub.add_parser("serve")
     sub.add_parser("seed")
+    sub.add_parser("llm-doctor")
     args = parser.parse_args(argv)
     settings = Settings()
-    handlers = {"doctor": cmd_doctor, "status": cmd_status, "serve": cmd_serve, "seed": cmd_seed}
+    handlers = {
+        "doctor": cmd_doctor,
+        "status": cmd_status,
+        "serve": cmd_serve,
+        "seed": cmd_seed,
+        "llm-doctor": cmd_llm_doctor,
+    }
     return handlers[args.cmd](settings)
 
 
