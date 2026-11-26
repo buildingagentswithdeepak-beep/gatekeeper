@@ -98,11 +98,12 @@ def _assessment(**overrides) -> FitAssessment:
     return FitAssessment(**base)
 
 
-def test_shortlist_requires_threshold_no_blockers_and_contract_confirmed():
+def test_shortlist_requires_threshold_and_no_blockers_full_time_allowed():
     assert is_shortlisted(_assessment(fit_score=7), threshold=7)
     assert not is_shortlisted(_assessment(fit_score=6), threshold=7)
     assert not is_shortlisted(_assessment(hard_blockers=["W2 only"]), threshold=7)
-    assert not is_shortlisted(_assessment(is_contract_confirmed=False), threshold=7)
+    # Amended 2026-11-19: full-time (contract not confirmed) reaches Telegram.
+    assert is_shortlisted(_assessment(is_contract_confirmed=False), threshold=7)
 
 
 def test_fit_assessment_enforces_exactly_two_rationale_lines():

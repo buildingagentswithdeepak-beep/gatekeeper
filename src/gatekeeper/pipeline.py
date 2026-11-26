@@ -10,9 +10,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from gatekeeper import log as gklog
 from gatekeeper.ledger import Ledger
 from gatekeeper.models import CandidateProfile, RawJob
 from gatekeeper.scorer import FitScorer, is_shortlisted
+
+LOG = gklog.get("pipeline")
 
 
 @dataclass
@@ -39,15 +42,21 @@ def discover_and_score(
             job_id = ledger.pending_discovered_id(raw.linkedin_job_id)
             if job_id is None:
                 report.duplicates += 1
+                LOG.debug("skip duplicate %s", raw.linkedin_job_id)
                 continue
         else:
             report.new_jobs += 1
+        LOG.info("score %s: %s @ %s", raw.linkedin_job_id, raw.title[:50], raw.company[:30])
         try:
             assessment = scorer.score(raw, profile)
         except Exception as exc:  # noqa: BLE001 - isolate LLM failure; job stays DISCOVERED
             report.errors.append(f"{raw.linkedin_job_id}: {exc!r}")
+            LOG.error("score failed %s: %r (will retry next run)", raw.linkedin_job_id, exc)
             continue
         ok = is_shortlisted(assessment, threshold)
         ledger.record_score(job_id, assessment, shortlisted=ok)
+        verdict = "SHORTLIST" if ok else "scored out"
+        LOG.info("  -> %d/10 %s (%s)", assessment.fit_score, verdict,
+                 assessment.hard_blockers[0] if assessment.hard_blockers else "no blockers")
         (report.shortlisted if ok else report.scored_out).append(job_id)
     return report

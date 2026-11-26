@@ -65,6 +65,17 @@ CREATE TABLE IF NOT EXISTS submissions_daily (
   day   TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS answer_bank (
+  id            INTEGER PRIMARY KEY,
+  question_norm TEXT NOT NULL UNIQUE,
+  question_raw  TEXT NOT NULL,
+  answer        TEXT NOT NULL,
+  control_type  TEXT,
+  source        TEXT NOT NULL CHECK (source IN ('user_manual','user_approved_llm')),
+  times_used    INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
 """
 
 S = JobState

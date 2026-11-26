@@ -18,12 +18,8 @@ class FitScorer(Protocol):
 
 
 def is_shortlisted(assessment: FitAssessment, threshold: int) -> bool:
-    """SPEC §4.3 shortlist rule: score >= threshold AND no blockers AND contract confirmed."""
-    return (
-        assessment.fit_score >= threshold
-        and not assessment.hard_blockers
-        and assessment.is_contract_confirmed
-    )
+    """SPEC §4.3 (amended 2026-11-19): score >= threshold AND no blockers. Contract not required."""
+    return assessment.fit_score >= threshold and not assessment.hard_blockers
 
 
 class FakeScorer:

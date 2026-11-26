@@ -62,6 +62,10 @@ class GateService:
         return expires
 
     # ---- taps ----------------------------------------------------------------
+    def events_for(self, job_id: int) -> list[dict]:
+        """Audit trail for one job (read-only; the transport uses it to find the package path)."""
+        return self._ledger.events_for(job_id)
+
     def handle_tap(self, tap: Tap, chat_id: int) -> TapResult:
         if chat_id != self._owner:
             return TapResult(False, "unauthorized chat")  # SPEC §4.4 allow-list

@@ -115,3 +115,11 @@ def test_system_prompt_pins_fit_score_range_to_one_to_ten():
     from gatekeeper.llm_scorer import SCORER_SYSTEM
 
     assert "integer from 1 to 10" in SCORER_SYSTEM
+
+
+def test_prompt_does_not_make_employment_type_a_blocker():
+    """Regression: full-time was flagged as a hard blocker, so it never reached Telegram."""
+    from gatekeeper.llm_scorer import SCORER_SYSTEM
+
+    assert "NOT a blocker" in SCORER_SYSTEM
+    assert "must_not" in SCORER_SYSTEM

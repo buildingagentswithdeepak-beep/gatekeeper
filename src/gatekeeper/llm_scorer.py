@@ -15,11 +15,14 @@ from gatekeeper.models import CandidateProfile, FitAssessment, RawJob
 
 SCORER_SYSTEM = (
     "You score a job listing for fit against a candidate profile. "
-    "Be strict: set hard_blockers for any disqualifier, and is_contract_confirmed only if the "
-    "body text confirms a contract role. Return exactly two rationale_lines. "
+    "Set hard_blockers only for a real disqualifier from the profile's must_not list or a "
+    "missing must_have stack. Employment type (full-time or contract) is NOT a blocker: "
+    "report it in the rationale and set is_contract_confirmed accordingly, but never block on it. "
+    "Return exactly two rationale_lines. "
     "fit_score is an integer from 1 to 10 (not a percentage)."
 )
 DESCRIPTION_CHAR_LIMIT = 3000  # SPEC §15: listings front-load requirements
+
 
 
 class _Probe(BaseModel):
